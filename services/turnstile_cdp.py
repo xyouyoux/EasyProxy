@@ -44,7 +44,6 @@ _DEFAULT_UA_VERSION = "124.0.0.0"
 _XVFB_LOCK = asyncio.Lock()
 _XVFB_PROCESS: subprocess.Popen | None = None
 _XVFB_DISPLAY: str | None = None
-_XVFB_OWNED = False
 # Xvfb holds ~75 MB forever; stop it after a solve-free idleness window.
 _XVFB_LAST_USE = 0.0
 _ACTIVE_SOLVES = 0
@@ -355,7 +354,7 @@ def _chrome_log_tail(path: str, lines: int = 10) -> str:
 
 
 def _stop_xvfb() -> None:
-    global _XVFB_PROCESS, _XVFB_OWNED
+    global _XVFB_PROCESS, _XVFB_DISPLAY
     if _XVFB_PROCESS is not None and _XVFB_PROCESS.poll() is None:
         try:
             _XVFB_PROCESS.terminate()
@@ -366,7 +365,7 @@ def _stop_xvfb() -> None:
             except Exception:
                 pass
     _XVFB_PROCESS = None
-    _XVFB_OWNED = False
+    _XVFB_DISPLAY = None
 
 
 def stop_xvfb_if_idle(idle_seconds: float = 300.0) -> bool:
@@ -406,7 +405,7 @@ def _display_alive(display: str) -> bool:
 
 async def _ensure_display() -> str | None:
     """Display for headed Chromium: existing X11, or a private Xvfb."""
-    global _XVFB_PROCESS, _XVFB_DISPLAY, _XVFB_OWNED
+    global _XVFB_PROCESS, _XVFB_DISPLAY
     if os.name == "nt":
         return ""
     if sys.platform == "darwin":
@@ -416,37 +415,23 @@ async def _ensure_display() -> str | None:
         return existing
     async with _XVFB_LOCK:
         if _XVFB_DISPLAY:
-            if _XVFB_OWNED:
-                if _XVFB_PROCESS is not None and _XVFB_PROCESS.poll() is None:
-                    return _XVFB_DISPLAY
-                # Xvfb died: DISPLAY would point at a dead server and Chrome
-                # would exit before writing DevToolsActivePort.
-                logger.warning(
-                    "Turnstile solver: Xvfb on %s is gone, restarting", _XVFB_DISPLAY
-                )
-            elif _display_alive(_XVFB_DISPLAY):
+            if _XVFB_PROCESS is not None and _XVFB_PROCESS.poll() is None:
                 return _XVFB_DISPLAY
-            else:
-                logger.warning(
-                    "Turnstile solver: X display %s disappeared, restarting",
-                    _XVFB_DISPLAY,
-                )
+            # Xvfb died: DISPLAY would point at a dead server and Chrome
+            # would exit before writing DevToolsActivePort.
+            logger.warning(
+                "Turnstile solver: Xvfb on %s is gone, restarting", _XVFB_DISPLAY
+            )
             _XVFB_PROCESS = None
             _XVFB_DISPLAY = None
-            _XVFB_OWNED = False
         xvfb = shutil.which("Xvfb")
         if not xvfb:
             return None
         for number in range(99, 105):
             display = f":{number}"
+            # Never share a live display: it belongs to FlareSolverr, which
+            # kills it under our browser when it stops.
             if os.path.exists(f"/tmp/.X11-unix/X{number}"):
-                if _display_alive(display):
-                    _XVFB_DISPLAY = display
-                    _XVFB_OWNED = False
-                    return display
-                logger.debug(
-                    "Turnstile solver: stale X socket on %s, skipping", display
-                )
                 continue
             proc = subprocess.Popen(
                 [xvfb, display, "-screen", "0", "1280x800x24", "-nolisten", "tcp"],
@@ -460,8 +445,6 @@ async def _ensure_display() -> str | None:
             if proc.poll() is None and _display_alive(display):
                 _XVFB_PROCESS = proc
                 _XVFB_DISPLAY = display
-                _XVFB_OWNED = True
-                _XVFB_LAST_USE = time.monotonic()
                 atexit.register(_stop_xvfb)
                 logger.info("Turnstile solver: started Xvfb on %s", display)
                 return display
@@ -541,6 +524,7 @@ async def solve_premium_ticket(
     proxy: str | None = None,
     timeout: float = 45.0,
     parent_url: str | None = None,
+    attempts: int = 2,
 ) -> dict | None:
     """Solve the premium player Turnstile and return its playlist ticket.
 
@@ -550,7 +534,12 @@ async def solve_premium_ticket(
     """
     try:
         return await _solve(
-            page_url, proxy, timeout, mode="premium", parent_url=parent_url
+            page_url,
+            proxy,
+            timeout,
+            mode="premium",
+            parent_url=parent_url,
+            attempts=attempts,
         )
     except Exception as e:
         logger.warning("Turnstile solver: premium failed for %s: %r", page_url, e)
@@ -563,17 +552,20 @@ async def _solve(
     timeout: float,
     mode: str = "stream",
     parent_url: str | None = None,
+    attempts: int = 2,
 ) -> dict | None:
     async with _SOLVE_LOCK:
-        for attempt in (1, 2):
+        attempts = max(1, int(attempts))
+        for attempt in range(1, attempts + 1):
             solution = await _solve_once(
                 page_url, proxy, min(timeout, 45.0), mode, parent_url
             )
             if solution:
                 return solution
             logger.info(
-                "Turnstile solver: attempt %d/2 did not capture %s",
+                "Turnstile solver: attempt %d/%d did not capture %s",
                 attempt,
+                attempts,
                 "the premium ticket" if mode == "premium" else "the stream URL",
             )
         return None

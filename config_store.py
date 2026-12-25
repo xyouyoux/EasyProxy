@@ -56,6 +56,10 @@ DEFAULT_CONFIG = {
         "dynprayer.net",
         "dyntrail.net",
         "7odxv0l067ka.net",
+        # DLStreams Player 2 embed (reportswop.net / chaosdie.net) answers 403
+        # via WARP and 200 direct (same anti-Cloudflare gate); split routing.
+        "reportswop.net",
+        "chaosdie.net",
     ],
     "warp_exclude_domains_custom": [],
     "global_proxies": [],

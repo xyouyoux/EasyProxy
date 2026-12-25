@@ -305,7 +305,7 @@ _ENTRIES = (
            url_proxy="url", host_proxy="url", key_name="matchora",
            host_build_name="matchora", proxy_extractor_name="matchora"),
     _Entry("htsport", HTSportExtractor, hosts=("htsport", "hattrick"),
-           match=_any_of(_sub("htsport.me", "htsport.info", "htsport.cc", "htsport.org", lower=True),
+           match=_any_of(_sub("htsport.me", "htsport.info", "htsport.cc", "htsport.org", "htsport.xyz", "htsport.ws", lower=True),
                          lambda url, parsed: url.lower().startswith("htsport://")),
            url_proxy="url", host_proxy="url", key_name="htsport",
            host_build_name="htsport", proxy_extractor_name="htsport"),
@@ -344,7 +344,7 @@ _ENTRIES = (
            url_proxy="url", host_proxy="url", key_name="abyss",
            host_build_name="abyss", proxy_extractor_name="abyss"),
     _Entry("partite", PartiteExtractor, hosts=("partite", "pcc", "partitecc"),
-           match=_host_endswith("partite.cc"),
+           match=_host_endswith(("partite.cc", "partite-diretta.cc")),
            url_proxy="url", host_proxy="url", key_name="partite",
            proxy_extractor_name="partite"),
 )
@@ -398,7 +398,7 @@ async def resolve_extractor(self, url: str, request_headers: dict, host: str = N
         # PartiteExtractor before _MEDIA_EXTENSIONS, whereas already-signed
         # /hls/p/<exp>/<sig>/... sub-playlists must go to GenericHLSExtractor.
         if (
-            (parsed_url.hostname or "").lower().endswith("partite.cc")
+            (parsed_url.hostname or "").lower().endswith(("partite.cc", "partite-diretta.cc"))
             and "/hls/" in (parsed_url.path or "").lower()
             and "/hls/p/" not in (parsed_url.path or "").lower()
         ):

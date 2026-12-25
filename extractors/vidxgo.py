@@ -12,6 +12,7 @@ import base64
 import logging
 import re
 import time
+import uuid
 from typing import Any
 from urllib.parse import urljoin, urlparse
 
@@ -42,7 +43,7 @@ BROWSER_HEADERS = {
 PAGE_HEADERS = {
     **BROWSER_HEADERS,
     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
-    "Referer": "https://guardaseriex.my/",
+    "Referer": f"{ORIGIN}/",
     "Sec-Fetch-Dest": "iframe",
     "Sec-Fetch-Mode": "navigate",
     "Sec-Fetch-Site": "cross-site",
@@ -255,6 +256,7 @@ class VidXgoExtractor(BaseExtractor):
         self, embed_url: str, token_url: str, proxies, cooldown_key: tuple, deep: bool
     ):
         """Read the embed page, swap PAGE_PS for a ticket, fetch the signed URL."""
+        client_sid = str(uuid.uuid4())
         session_cls = _curl_session_cls()
         if session_cls is None:
             raise ExtractorError("VidXgo: curl_cffi is required")
@@ -280,7 +282,7 @@ class VidXgoExtractor(BaseExtractor):
 
             bt_response = await session.post(
                 self._bt_endpoint(embed_url),
-                headers=_api_headers(embed_url, page_ps),
+                headers={**_api_headers(embed_url, page_ps), "X-Cs": client_sid},
                 proxies=proxies,
                 verify=False,
                 timeout=25,
@@ -301,7 +303,13 @@ class VidXgoExtractor(BaseExtractor):
 
             token_response = await session.get(
                 token_url,
-                headers=_api_headers(embed_url, page_ps, ticket),
+                headers={
+                    **API_HEADERS,
+                    "Referer": embed_url,
+                    "X-Bt": ticket,
+                    "X-Cs": client_sid,
+                    "X-Opq": "1",
+                },
                 proxies=proxies,
                 verify=False,
                 timeout=25,
